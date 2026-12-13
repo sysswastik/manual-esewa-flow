@@ -27,10 +27,6 @@ class EsewaPaymentProof extends Model
         'updated_at' => 'datetime',
     ];
 
-    /**
-     * Auto-generate a 16-char random access token on creation
-     * if one is not already set.
-     */
     protected static function booted(): void
     {
         static::creating(function (self $model) {
@@ -44,8 +40,6 @@ class EsewaPaymentProof extends Model
         });
     }
 
-    // ── Relationships ───────────────────────────────────────────────────────
-
     public function invoice()
     {
         return $this->belongsTo(Invoice::class);
@@ -55,8 +49,6 @@ class EsewaPaymentProof extends Model
     {
         return $this->belongsTo(User::class);
     }
-
-    // ── Helpers ─────────────────────────────────────────────────────────────
 
     public function imageUrl(): string
     {

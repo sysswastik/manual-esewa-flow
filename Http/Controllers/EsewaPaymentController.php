@@ -113,9 +113,13 @@ class EsewaPaymentController extends Controller
         [$invoice, , $redirect] = $this->resolveInvoice($invoiceId);
         if ($redirect) return $redirect;
 
-        // Block duplicate submission
-        if (EsewaPaymentProof::where('invoice_id', $invoice->id)->exists()) {
-            return back()->withErrors(['proof' => 'Payment proof already submitted for this invoice.']);
+        $existingProof = EsewaPaymentProof::where('invoice_id', $invoice->id)->first();
+
+        if ($existingProof) {
+            if ($existingProof->status !== 'rejected') {
+                return back()->withErrors(['proof' => 'Payment proof already submitted for this invoice.']);
+            }
+            $existingProof->delete();
         }
 
         // ── Step 1: Laravel validation ───────────────────────────────────
@@ -226,8 +230,12 @@ class EsewaPaymentController extends Controller
             DB::transaction(function () use ($invoice, $data, $storagePath, $safeExt) {
                 Invoice::where('id', $invoice->id)->lockForUpdate()->firstOrFail();
 
-                if (EsewaPaymentProof::where('invoice_id', $invoice->id)->exists()) {
-                    throw new \RuntimeException('concurrent_submission');
+                $existing = EsewaPaymentProof::where('invoice_id', $invoice->id)->first();
+                if ($existing) {
+                    if ($existing->status !== 'rejected') {
+                        throw new \RuntimeException('concurrent_submission');
+                    }
+                    $existing->delete();
                 }
 
                 $normalisedTxnId = strtoupper(trim($data['transaction_id']));
@@ -248,7 +256,7 @@ class EsewaPaymentController extends Controller
                 // Auto-append a system note to the invoice via AdjustmentNote
                 // so the admin can see proof details right on the Invoice edit page.
                 try {
-                    $adminProofUrl = route('filament.admin.resources.esewa-proofs.index');
+                    $adminProofUrl = route('extensions.gateways.esewa.admin.proofs');
                     $invoice->adjustmentNotes()->create([
                         'type'        => \App\Enums\AdjustmentNoteType::Credit,
                         'amount'      => 0,
@@ -257,7 +265,6 @@ class EsewaPaymentController extends Controller
                                        . ' | View proofs: ' . $adminProofUrl,
                     ]);
                 } catch (\Throwable) {
-                    // Non-critical — proof is saved regardless; note is best-effort
                 }
             });
         } catch (\RuntimeException $e) {

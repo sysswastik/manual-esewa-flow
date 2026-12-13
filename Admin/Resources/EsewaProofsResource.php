@@ -5,55 +5,51 @@ namespace Paymenter\Extensions\Gateways\ManualEsewaFlow\Admin\Resources;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Resources\Resource;
-use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\HtmlString;
 use Paymenter\Extensions\Gateways\ManualEsewaFlow\Admin\Resources\EsewaProofsResource\Pages;
 use Paymenter\Extensions\Gateways\ManualEsewaFlow\Models\EsewaPaymentProof;
 
-/**
- * Standalone Filament admin resource for eSewa payment proofs.
- *
- * Registered automatically from ManualEsewaFlow::boot() — no core file edits needed.
- * Shows up as "eSewa Proofs" in the admin sidebar under Billing/Sales.
- *
- * Zero-payment-bypass: approve/reject only mark the proof record.
- * The admin must still manually add a Transaction in the invoice to mark it paid.
- */
 class EsewaProofsResource extends Resource
 {
     protected static ?string $model = EsewaPaymentProof::class;
 
-    protected static ?string $navigationIcon = 'heroicon-o-camera';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-banknotes';
 
-    protected static ?string $navigationLabel = 'eSewa Proofs';
+    protected static ?string $navigationLabel = 'Esewa Payment Proof';
 
-    protected static ?string $navigationGroup = 'Billing';
+    protected static string|\UnitEnum|null $navigationGroup = 'Manual Esewa Flow';
 
-    protected static ?int $navigationSort = 90;
+    protected static ?string $modelLabel = 'Esewa Payment Proof';
+
+    protected static ?string $pluralModelLabel = 'Esewa Payment Proofs';
+
+    protected static ?int $navigationSort = 10;
 
     protected static ?string $slug = 'esewa-proofs';
 
-    protected static ?string $breadcrumb = 'eSewa Payment Proofs';
-
-    public static function getModelLabel(): string
+    public static function canViewAny(): bool
     {
-        return 'eSewa Proof';
+        return auth()->check() && auth()->user()->hasPermission('*');
     }
 
-    public static function getPluralModelLabel(): string
+    public static function canAccess(): bool
     {
-        return 'eSewa Proofs';
+        if (!auth()->check() || !auth()->user()->hasPermission('*')) {
+            abort(403);
+        }
+
+        return true;
     }
 
-    /**
-     * Only show in nav when the table actually exists (pre-migration safety).
-     */
     public static function shouldRegisterNavigation(): bool
     {
         try {
-            return \Illuminate\Support\Facades\Schema::hasTable('esewa_payment_proofs');
+            return Schema::hasTable('esewa_payment_proofs')
+                && auth()->check()
+                && auth()->user()->hasPermission('*');
         } catch (\Throwable) {
             return false;
         }
@@ -63,7 +59,6 @@ class EsewaProofsResource extends Resource
     {
         return $table
             ->columns([
-
                 TextColumn::make('status')
                     ->label('Status')
                     ->badge()
@@ -79,17 +74,15 @@ class EsewaProofsResource extends Resource
                 TextColumn::make('invoice_id')
                     ->label('Invoice')
                     ->formatStateUsing(fn ($state): HtmlString => new HtmlString(
-                        '<a href="' . route('filament.admin.resources.invoices.edit', ['record' => $state]) . '"
+                        '<a href="' . url('/admin/invoices/' . $state . '/edit') . '"
                             class="text-primary-600 hover:underline font-mono font-semibold"
-                            target="_blank">
-                            INV-' . e($state) . '
-                         </a>'
+                            target="_blank">INV-' . e($state) . '</a>'
                     ))
                     ->sortable()
                     ->searchable(),
 
                 TextColumn::make('user.name')
-                    ->label('Customer')
+                    ->label('Client Name')
                     ->searchable()
                     ->sortable(),
 
@@ -109,52 +102,39 @@ class EsewaProofsResource extends Resource
                     ->formatStateUsing(fn ($state): string => 'NPR ' . number_format((float) $state, 2))
                     ->sortable(),
 
-                TextColumn::make('admin_notes')
-                    ->label('Admin Note')
-                    ->limit(40)
-                    ->placeholder('—'),
-
                 TextColumn::make('created_at')
-                    ->label('Submitted')
+                    ->label('Submitted At')
                     ->dateTime('d M Y, H:i')
                     ->sortable(),
-
             ])
             ->recordActions([
-
-                // ── View Screenshot (modal) ──────────────────────────────
                 Action::make('view_proof')
                     ->label('View Screenshot')
                     ->icon('heroicon-o-photo')
                     ->color('info')
                     ->modalHeading(fn (EsewaPaymentProof $record): string =>
-                        'eSewa Proof — Invoice #' . ($record->invoice?->number ?? ('INV-' . $record->invoice_id))
+                        'eSewa Proof — Invoice INV-' . $record->invoice_id
                     )
                     ->modalContent(function (EsewaPaymentProof $record): HtmlString {
-
-                        $imgUrl  = $record->imageUrl();
-                        $invoice = $record->invoice;
-                        $user    = $record->user;
-
-                        $badgeColor = match ($record->status) {
+                        $imgUrl      = $record->imageUrl();
+                        $invoice     = $record->invoice;
+                        $user        = $record->user;
+                        $badgeColor  = match ($record->status) {
                             'approved' => '#16a34a',
                             'rejected' => '#dc2626',
                             default    => '#d97706',
                         };
-
-                        $invoiceLink = route('filament.admin.resources.invoices.edit', [
-                            'record' => $record->invoice_id,
-                        ]);
+                        $invoiceLink = url('/admin/invoices/' . $record->invoice_id . '/edit');
 
                         $rows = [
                             ['eSewa Transaction ID', '<code style="font-family:monospace;font-weight:700;font-size:15px">' . e($record->transaction_id) . '</code>'],
-                            ['Status',               '<span style="background:' . $badgeColor . ';color:#fff;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600">' . ucfirst($record->status) . '</span>'],
-                            ['Submitted By',         e($user?->name ?? 'N/A')],
-                            ['Email',                e($user?->email ?? 'N/A')],
-                            ['Invoice',              '<a href="' . $invoiceLink . '" style="color:#6366f1;font-weight:600" target="_blank">INV-' . e($record->invoice_id) . '</a>'],
-                            ['Invoice Amount',       'NPR ' . number_format((float) ($invoice?->total ?? 0), 2)],
-                            ['Invoice Status',       e(ucfirst($invoice?->status ?? 'N/A'))],
-                            ['Submitted At',         e($record->created_at?->format('d M Y, H:i:s'))],
+                            ['Status', '<span style="background:' . $badgeColor . ';color:#fff;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600">' . ucfirst($record->status) . '</span>'],
+                            ['Client Name', e($user?->name ?? 'N/A')],
+                            ['Email', e($user?->email ?? 'N/A')],
+                            ['Invoice', '<a href="' . $invoiceLink . '" style="color:#6366f1;font-weight:600" target="_blank">INV-' . e($record->invoice_id) . '</a>'],
+                            ['Amount', 'NPR ' . number_format((float) ($invoice?->total ?? 0), 2)],
+                            ['Invoice Status', e(ucfirst($invoice?->status ?? 'N/A'))],
+                            ['Submitted At', e($record->created_at?->format('d M Y, H:i:s'))],
                         ];
 
                         if ($record->admin_notes) {
@@ -163,11 +143,10 @@ class EsewaProofsResource extends Resource
 
                         $tableHtml = '';
                         foreach ($rows as [$label, $value]) {
-                            $tableHtml .= "
-                                <tr>
-                                    <td style='padding:6px 16px 6px 0;color:#6b7280;font-size:12px;font-weight:500;white-space:nowrap;vertical-align:top'>{$label}</td>
-                                    <td style='padding:6px 0;font-size:13px;vertical-align:top'>{$value}</td>
-                                </tr>";
+                            $tableHtml .= "<tr>
+                                <td style='padding:6px 16px 6px 0;color:#6b7280;font-size:12px;font-weight:500;white-space:nowrap;vertical-align:top'>{$label}</td>
+                                <td style='padding:6px 0;font-size:13px;vertical-align:top'>{$value}</td>
+                            </tr>";
                         }
 
                         return new HtmlString("
@@ -175,22 +154,16 @@ class EsewaProofsResource extends Resource
                                 <table style='width:100%;border-collapse:collapse;margin-bottom:20px'>
                                     <tbody>{$tableHtml}</tbody>
                                 </table>
-
                                 <p style='font-size:11px;color:#9ca3af;margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em'>Payment Screenshot</p>
-
                                 <div style='border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;background:#f9fafb;text-align:center;padding:8px'>
                                     <img src='{$imgUrl}'
                                          alt='Payment Screenshot'
                                          style='max-width:100%;max-height:520px;object-fit:contain;border-radius:6px;display:block;margin:0 auto'
                                          onerror=\"this.style.display='none';this.nextElementSibling.style.display='block'\" />
                                     <p style='display:none;color:#9ca3af;font-size:13px;padding:20px'>
-                                        Could not load screenshot. File may have been deleted from server.
+                                        Could not load screenshot. File may have been deleted.
                                     </p>
                                 </div>
-
-                                <p style='font-size:11px;color:#9ca3af;margin-top:8px;text-align:center'>
-                                    Click the button below to open in a new tab if the image is too small.
-                                </p>
                             </div>
                         ");
                     })
@@ -204,23 +177,30 @@ class EsewaProofsResource extends Resource
                     ->modalCancelActionLabel('Close')
                     ->modalSubmitAction(false),
 
-                // ── Approve ──────────────────────────────────────────────
                 Action::make('approve')
                     ->label('Approve')
                     ->icon('heroicon-o-check-circle')
                     ->color('success')
                     ->requiresConfirmation()
                     ->modalHeading('Approve Payment Proof?')
-                    ->modalDescription(
-                        'This marks the proof as approved. ' .
-                        'Remember to also add a Transaction in the Invoice to mark it paid.'
-                    )
+                    ->modalDescription('This marks the proof as approved. Add a Transaction on the Invoice to mark it paid.')
                     ->action(function (EsewaPaymentProof $record): void {
-                        $record->update(['status' => 'approved']);
+                        $record->update([
+                            'status'      => 'approved',
+                            'admin_notes' => 'Approved by ' . auth()->user()->name . ' on ' . now()->format('d M Y, H:i'),
+                        ]);
+
+                        try {
+                            $record->invoice->adjustmentNotes()->create([
+                                'type'        => \App\Enums\AdjustmentNoteType::Credit,
+                                'amount'      => 0,
+                                'status'      => \App\Enums\AdjustmentNoteStatus::Pending,
+                                'description' => 'eSewa Proof Approved — Txn ID: ' . $record->transaction_id . ' | Approved by: ' . auth()->user()->name,
+                            ]);
+                        } catch (\Throwable) {}
                     })
                     ->visible(fn (EsewaPaymentProof $record): bool => $record->status === 'pending'),
 
-                // ── Reject ───────────────────────────────────────────────
                 Action::make('reject')
                     ->label('Reject')
                     ->icon('heroicon-o-x-circle')
@@ -240,10 +220,9 @@ class EsewaProofsResource extends Resource
                         ]);
                     })
                     ->visible(fn (EsewaPaymentProof $record): bool => $record->status === 'pending'),
-
             ])
             ->defaultSort('created_at', 'desc')
-            ->emptyStateIcon('heroicon-o-camera')
+            ->emptyStateIcon('heroicon-o-banknotes')
             ->emptyStateHeading('No eSewa proofs yet')
             ->emptyStateDescription('Payment proofs submitted by customers will appear here.');
     }
@@ -255,7 +234,6 @@ class EsewaProofsResource extends Resource
         ];
     }
 
-    // No create / edit pages — proofs are submitted by customers only
     public static function canCreate(): bool
     {
         return false;

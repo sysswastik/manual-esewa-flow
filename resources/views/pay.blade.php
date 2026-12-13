@@ -106,7 +106,7 @@
             <svg class="w-5 h-5 text-green-500 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
             </svg>
-            <p class="text-sm font-semibold text-green-700 dark:text-green-400">Payment Proof Approved ✓</p>
+            <p class="text-sm font-semibold text-green-700 dark:text-green-400">Payment Proof Accepted ✓</p>
         </div>
         @endif
 
@@ -117,11 +117,11 @@
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
             </svg>
             <div>
-                <p class="text-sm font-semibold text-red-700 dark:text-red-400">Proof Rejected</p>
+                <p class="text-sm font-semibold text-red-700 dark:text-red-400">Proof Rejected — Please Re-submit</p>
                 @if($proof->admin_notes)
-                <p class="text-xs text-red-600 dark:text-red-400 mt-0.5">{{ $proof->admin_notes }}</p>
+                <p class="text-xs text-red-600 dark:text-red-400 mt-0.5">Reason: {{ $proof->admin_notes }}</p>
                 @endif
-                <p class="text-xs text-red-500 dark:text-red-500 mt-1">Please contact support with your Invoice ID: <strong>{{ $orderId }}</strong></p>
+                <p class="text-xs text-red-500 dark:text-red-500 mt-1">Submit a new screenshot and a valid Transaction ID below.</p>
             </div>
         </div>
         @endif
@@ -292,7 +292,7 @@
              PROOF UPLOAD FORM
              Hidden if proof already submitted (pending/approved/rejected)
         ════════════════════════════════════════════════════════════ --}}
-        @if(!$proof)
+        @if(!$proof || $proof->isRejected())
 
         <div class="dv ldv dark:border-gray-800"></div>
 
