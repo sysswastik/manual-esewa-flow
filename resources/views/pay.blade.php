@@ -137,49 +137,103 @@
             </p>
         </div>
 
-        {{-- ── eSewa ID ─────────────────────────────────────────────────── --}}
-        <div class="rounded-xl px-4 py-4 bg-gray-50 dark:bg-[#1a1a1a] border border-gray-200 dark:border-gray-700/60">
-            <p class="text-[11px] font-medium uppercase tracking-widest text-gray-400 dark:text-gray-500 mb-2 flex items-center gap-1.5">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 9V7a4 4 0 0 0-8 0v2M5 9h14l1 11H4L5 9z"/>
-                </svg>
-                eSewa ID
-            </p>
-            <div class="flex items-end justify-between gap-3">
-                <div>
-                    <p class="text-[26px] font-bold tracking-tight leading-none eg font-mono">{{ $esewaId }}</p>
-                    <p class="text-sm text-gray-500 dark:text-gray-400 mt-1 font-medium">{{ $merchant }}</p>
-                </div>
-                <button onclick="copyId()" id="copy-btn"
-                        class="flex-shrink-0 flex items-center gap-1.5 text-xs font-semibold
-                               px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600
-                               bg-white dark:bg-[#222] text-gray-600 dark:text-gray-300
-                               hover:border-[#60C635] hover:text-[#60C635] transition-colors select-none">
-                    <svg id="copy-icon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2m-6 12h8a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2z"/>
-                    </svg>
-                    <span id="copy-label">Copy</span>
-                </button>
-            </div>
-        </div>
+        {{-- ── QR Code (Issue #2 fix) ───────────────────────────────────── --}}
+        {{--
+            Admin controls:
+              show_qr checkbox  → enables the QR section at all
+              qr_image_url text → if set, shows the official eSewa QR image;
+                                  if empty, shows the eSewa ID copy block
 
-        {{-- ── QR Code ──────────────────────────────────────────────────── --}}
+            If show_qr is unchecked → entire block hidden.
+            If show_qr + qr_image_url → official image with onerror fallback.
+            If show_qr + no url → prominent eSewa ID / Send Money block.
+
+            Note: custom JSON QR payloads throw "Unsupported QR" in the eSewa
+            app for personal accounts — only the official app-generated image works.
+        --}}
         @if($showQr)
-        <div class="rounded-xl px-4 py-4 bg-gray-50 dark:bg-[#1a1a1a] border border-gray-200 dark:border-gray-700/60 flex flex-col items-center gap-3">
-            <p class="self-start text-[11px] font-medium uppercase tracking-widest text-gray-400 dark:text-gray-500 flex items-center gap-1.5">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
-                    <rect x="3" y="14" width="7" height="7" rx="1"/><path stroke-linecap="round" d="M14 14h3v3m0 4h4v-4m-4 0h4"/>
-                </svg>
-                Scan QR Code
-            </p>
-            <div class="p-3 bg-white rounded-xl shadow-sm border border-gray-100">
-                <img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data={{ urlencode($esewaId) }}"
-                     alt="eSewa QR" width="200" height="200" class="block rounded"
-                     onerror="this.closest('.p-3').innerHTML='<p class=\'text-xs text-gray-400 w-[200px] h-[200px] flex items-center justify-center text-center px-4\'>QR unavailable</p>'" />
+            @if($qrImageUrl)
+            <div class="rounded-xl px-4 py-4 bg-gray-50 dark:bg-[#1a1a1a] border border-gray-200 dark:border-gray-700/60 flex flex-col items-center gap-3">
+                <p class="self-start text-[11px] font-medium uppercase tracking-widest text-gray-400 dark:text-gray-500 flex items-center gap-1.5">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+                        <rect x="3" y="14" width="7" height="7" rx="1"/><path stroke-linecap="round" d="M14 14h3v3m0 4h4v-4m-4 0h4"/>
+                    </svg>
+                    Scan QR Code
+                </p>
+                <div id="qr-wrap" class="p-3 bg-white rounded-xl shadow-sm border border-gray-100">
+                    <img src="{{ $qrImageUrl }}"
+                         alt="eSewa QR Code"
+                         class="block rounded max-w-[220px] max-h-[220px] object-contain"
+                         onload="document.getElementById('qr-err').style.display='none'"
+                         onerror="
+                            document.getElementById('qr-wrap').style.display='none';
+                            document.getElementById('qr-err').style.display='block';
+                         " />
+                </div>
+                {{-- Fallback shown if QR image fails to load --}}
+                <div id="qr-err" style="display:none"
+                     class="rounded-lg px-4 py-3 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800/40 text-xs text-red-700 dark:text-red-400 text-center w-full">
+                    QR image could not be loaded. Please use the eSewa ID below to pay via
+                    <strong>Send Money</strong>.
+                </div>
+                <p class="text-xs text-center text-gray-400 dark:text-gray-500">
+                    Open eSewa → <strong>Scan QR</strong> → verify name &amp; amount → pay.
+                </p>
             </div>
-            <p class="text-xs text-center text-gray-400 dark:text-gray-500">Open eSewa → Scan QR → Enter amount &amp; remarks manually.</p>
-        </div>
+            @else
+            {{-- No QR image URL — show Send Money copy block ─────────── --}}
+            <div class="rounded-xl px-4 py-4 bg-[#f0faf0] dark:bg-[#0d1f0d] border-2 border-[#60C635]/60 dark:border-[#60C635]/30 space-y-3">
+                <p class="text-[11px] font-semibold uppercase tracking-widest text-[#4aaa23] dark:text-[#60C635] flex items-center gap-1.5">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 9V7a4 4 0 0 0-8 0v2M5 9h14l1 11H4L5 9z"/>
+                    </svg>
+                    Send Money via eSewa
+                </p>
+
+                {{-- eSewa ID with 1-click copy --}}
+                <div class="flex items-center justify-between gap-3">
+                    <div>
+                        <p class="text-[10px] text-gray-500 dark:text-gray-400 uppercase tracking-wide mb-0.5">eSewa ID</p>
+                        <p class="text-[28px] font-bold tracking-tight leading-none text-[#60C635] font-mono select-all">{{ $esewaId }}</p>
+                        <p class="text-sm text-gray-600 dark:text-gray-300 mt-1 font-medium">{{ $merchant }}</p>
+                    </div>
+                    <button onclick="copyId()" id="copy-btn"
+                            class="flex-shrink-0 flex flex-col items-center gap-1 px-4 py-3 rounded-xl
+                                   bg-[#60C635] hover:bg-[#4aaa23] active:scale-95
+                                   text-white font-semibold text-xs transition-all shadow-md select-none">
+                        <svg id="copy-icon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2m-6 12h8a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2z"/>
+                        </svg>
+                        <span id="copy-label">Copy ID</span>
+                    </button>
+                </div>
+
+                {{-- Amount + Remarks ──────────────────────────────────── --}}
+                <div class="grid grid-cols-2 gap-2 pt-1">
+                    <div class="rounded-lg bg-white dark:bg-[#141414] border border-gray-200 dark:border-gray-700 px-3 py-2.5">
+                        <p class="text-[10px] text-gray-400 uppercase tracking-wide mb-0.5">Exact Amount</p>
+                        <p class="text-base font-bold text-gray-900 dark:text-white">
+                            {{ $invoice->currency_code }}&nbsp;{{ number_format($total, 2) }}
+                        </p>
+                    </div>
+                    <div class="rounded-lg bg-white dark:bg-[#141414] border border-gray-200 dark:border-gray-700 px-3 py-2.5 relative">
+                        <p class="text-[10px] text-gray-400 uppercase tracking-wide mb-0.5">Remarks</p>
+                        <p class="text-base font-bold text-[#60C635] font-mono pr-7">{{ $orderId }}</p>
+                        <button onclick="copyRemarks()" title="Copy Remarks"
+                                class="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-gray-400 hover:text-[#60C635] transition-colors">
+                            <svg id="remarks-copy-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2m-6 12h8a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2z"/>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <p class="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed pt-0.5">
+                    Open eSewa → tap <strong>Send Money</strong> → paste the eSewa ID above → enter the exact amount → put <code class="font-mono font-bold text-[#60C635]">{{ $orderId }}</code> in Remarks → pay.
+                </p>
+            </div>
+            @endif
         @endif
 
         {{-- ── Steps ───────────────────────────────────────────────────── --}}
@@ -396,8 +450,29 @@ function sync(d){document.getElementById('icon-sun').classList.toggle('hidden',!
 /* ── Copy eSewa ID ── */
 function copyId(){
     const id=@js($esewaId),btn=document.getElementById('copy-btn'),lbl=document.getElementById('copy-label'),ico=document.getElementById('copy-icon');
-    const done=()=>{btn.classList.add('cp-anim');lbl.textContent='Copied!';ico.innerHTML='<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>';setTimeout(()=>{btn.classList.remove('cp-anim');lbl.textContent='Copy';ico.innerHTML='<path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2m-6 12h8a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2z"/>'},2000)};
+    const done=()=>{
+        if(btn) btn.classList.add('cp-anim');
+        if(lbl) lbl.textContent='Copied!';
+        if(ico) ico.innerHTML='<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>';
+        setTimeout(()=>{
+            if(btn) btn.classList.remove('cp-anim');
+            if(lbl) lbl.textContent='Copy ID';
+            if(ico) ico.innerHTML='<path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2m-6 12h8a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2z"/>';
+        },2000);
+    };
     if(navigator.clipboard){navigator.clipboard.writeText(id).then(done).catch(done)}else done();
+}
+
+/* ── Copy Remarks ── */
+function copyRemarks(){
+    const remarks=@js($orderId),ico=document.getElementById('remarks-copy-icon');
+    const done=()=>{
+        if(ico) ico.innerHTML='<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"/>';
+        setTimeout(()=>{
+            if(ico) ico.innerHTML='<path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2m-6 12h8a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2z"/>';
+        },2000);
+    };
+    if(navigator.clipboard){navigator.clipboard.writeText(remarks).then(done).catch(done)}else done();
 }
 
 /* ══════════════════════════════════════════════════════════════════════════

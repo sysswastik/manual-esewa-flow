@@ -60,11 +60,12 @@ class EsewaPaymentController extends Controller
 
         $cfg = $this->loadConfig();
 
-        $orderId  = ltrim((string) ($cfg['order_prefix'] ?? ''), '') . $invoice->id;
-        $esewaId  = (string) ($cfg['esewa_id']     ?? '');
-        $merchant = (string) ($cfg['merchant_name'] ?? '');
-        $showQr   = (bool)   ($cfg['show_qr']       ?? false);
-        $eta      = (string) ($cfg['payment_confirmation_eta'] ?? '');
+        $orderId    = ltrim((string) ($cfg['order_prefix'] ?? ''), '') . $invoice->id;
+        $esewaId    = (string) ($cfg['esewa_id']           ?? '');
+        $merchant   = (string) ($cfg['merchant_name']      ?? '');
+        $showQr     = (bool)   ($cfg['show_qr']            ?? false);
+        $qrImageUrl = trim((string) ($cfg['qr_image_url']  ?? ''));
+        $eta        = (string) ($cfg['payment_confirmation_eta'] ?? '');
 
         $deepLink = 'esewa://pay?' . http_build_query([
             'receiver' => $esewaId,
@@ -83,22 +84,24 @@ class EsewaPaymentController extends Controller
 
         return response()
             ->view('gateways.esewa::pay', [
-                'invoice'   => $invoice,
-                'total'     => $total,
-                'orderId'   => e($orderId),
-                'esewaId'   => e($esewaId),
-                'merchant'  => e($merchant),
-                'showQr'    => $showQr,
-                'deepLink'  => $deepLink,
-                'eta'       => e($eta),
-                'returnUrl' => route('invoices.show', ['invoice' => $invoice->id]),
-                'proof'     => $proof,
-                'submitUrl' => route('extensions.gateways.esewa.submit', ['invoiceId' => $invoice->id]),
+                'invoice'    => $invoice,
+                'total'      => $total,
+                'orderId'    => e($orderId),
+                'esewaId'    => e($esewaId),
+                'merchant'   => e($merchant),
+                // Issue #2: show_qr toggle + qr_image_url replaces auto-generated QR
+                'showQr'     => $showQr,
+                'qrImageUrl' => ($showQr && $qrImageUrl !== '') ? e($qrImageUrl) : null,
+                'deepLink'   => $deepLink,
+                'eta'        => e($eta),
+                'returnUrl'  => route('invoices.show', ['invoice' => $invoice->id]),
+                'proof'      => $proof,
+                'submitUrl'  => route('extensions.gateways.esewa.submit', ['invoiceId' => $invoice->id]),
                 // Pass limits to JS
-                'maxBytes'  => self::MAX_BYTES,
-                'minBytes'  => self::MIN_BYTES,
-                'maxDim'    => self::MAX_DIM,
-                'minDim'    => self::MIN_DIM,
+                'maxBytes'   => self::MAX_BYTES,
+                'minBytes'   => self::MIN_BYTES,
+                'maxDim'     => self::MAX_DIM,
+                'minDim'     => self::MIN_DIM,
             ])
             ->withHeaders($this->securityHeaders());
     }
@@ -241,6 +244,21 @@ class EsewaPaymentController extends Controller
                     'screenshot_ext'  => $safeExt,
                     'status'          => 'pending',
                 ]);
+
+                // Auto-append a system note to the invoice via AdjustmentNote
+                // so the admin can see proof details right on the Invoice edit page.
+                try {
+                    $adminProofUrl = route('filament.admin.resources.esewa-proofs.index');
+                    $invoice->adjustmentNotes()->create([
+                        'type'        => \App\Enums\AdjustmentNoteType::Credit,
+                        'amount'      => 0,
+                        'status'      => \App\Enums\AdjustmentNoteStatus::Pending,
+                        'description' => '[eSewa Proof Submitted] Transaction ID: ' . $normalisedTxnId
+                                       . ' | View proofs: ' . $adminProofUrl,
+                    ]);
+                } catch (\Throwable) {
+                    // Non-critical — proof is saved regardless; note is best-effort
+                }
             });
         } catch (\RuntimeException $e) {
             Storage::disk('local')->delete($storagePath);
